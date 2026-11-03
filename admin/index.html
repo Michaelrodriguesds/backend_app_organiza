@@ -1,0 +1,100 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Organiza+ — Painel Admin</title>
+<style>
+  body{font-family:system-ui,sans-serif;background:#f2f1ec;color:#16211f;margin:0;padding:24px}
+  h1{margin:0 0 4px} .sub{color:#5b655f;margin-bottom:20px}
+  .box{background:#fff;border:1px solid #dad8cf;border-radius:14px;padding:16px;margin-bottom:20px;overflow-x:auto}
+  input{padding:10px;border:1px solid #dad8cf;border-radius:8px;font-size:15px}
+  button{padding:7px 11px;border:0;border-radius:8px;background:#1f4b43;color:#fff;cursor:pointer;font-size:13px;margin:2px}
+  button.perigo{background:#b5482e} button.cinza{background:#6b746f}
+  table{width:100%;border-collapse:collapse;font-size:14px}
+  th,td{text-align:left;padding:9px 8px;border-bottom:1px solid #eceae2;vertical-align:top}
+  .tag{padding:2px 8px;border-radius:99px;font-size:12px;font-weight:600}
+  .ok{background:#dce7e1;color:#1f4b43}.warn{background:#f3e7d2;color:#8a5f14}.bad{background:#f5ded6;color:#b5482e}
+</style>
+</head>
+<body>
+  <h1>Organiza+ — Painel Admin</h1>
+  <div class="sub">Libere, bloqueie, reative ou exclua contas.</div>
+
+  <div class="box" id="loginBox">
+    <input id="chave" type="password" placeholder="Senha do admin (ADMIN_KEY)">
+    <button onclick="entrar()">Entrar</button>
+    <span id="msg" style="color:#b5482e;margin-left:8px"></span>
+  </div>
+
+  <div id="painel" style="display:none">
+    <div class="box">
+      <h3>Usuários</h3>
+      <table id="tabela"></table>
+    </div>
+    <div class="box">
+      <h3>Feedbacks dos usuários</h3>
+      <table id="fbs"></table>
+    </div>
+  </div>
+
+<script>
+let KEY = sessionStorage.getItem('adminKey') || '';
+const api = async (url, method='GET') => {
+  const r = await fetch(url, { method, headers: { 'x-admin-key': KEY } });
+  const j = await r.json().catch(()=>({}));
+  if (!r.ok) throw new Error(j.erro || 'Erro');
+  return j;
+};
+const fmt = d => new Date(d).toLocaleDateString('pt-BR');
+
+async function entrar(){
+  KEY = document.getElementById('chave').value || KEY;
+  try { await api('/api/admin/usuarios'); sessionStorage.setItem('adminKey', KEY);
+    document.getElementById('loginBox').style.display='none';
+    document.getElementById('painel').style.display='block'; carregar();
+  } catch(e){ document.getElementById('msg').textContent = e.message; }
+}
+
+function status(u){
+  if(!u.ativo) return '<span class="tag bad">Bloqueado</span>';
+  if(u.liberado) return '<span class="tag ok">Liberado</span>';
+  if(u.expirou) return '<span class="tag bad">Teste acabou</span>';
+  return `<span class="tag warn">Teste: ${u.diasRestantes} dia(s)</span>`;
+}
+
+async function acao(id, a, confirmar){
+  if(confirmar && !confirm(confirmar)) return;
+  await api(`/api/admin/usuarios/${id}/${a}`, 'POST'); carregar();
+}
+// Usuário perdeu o acesso? Gera uma senha temporária para você passar a ele.
+async function senhaTemp(id, email){
+  if(!confirm(`Gerar uma senha temporária para ${email}? A senha antiga deixa de valer.`)) return;
+  const r = await api(`/api/admin/usuarios/${id}/senha-temporaria`, 'POST');
+  prompt('Passe esta senha temporária para o usuário (ele pode trocar depois em Configurações):', r.senha);
+}
+async function excluir(id, email){
+  if(!confirm(`Excluir DEFINITIVAMENTE a conta ${email} e todos os dados dela?`)) return;
+  await api(`/api/admin/usuarios/${id}`, 'DELETE'); carregar();
+}
+
+async function carregar(){
+  const us = await api('/api/admin/usuarios');
+  document.getElementById('tabela').innerHTML =
+    '<tr><th>Nome</th><th>E-mail</th><th>Criado</th><th>Status</th><th>Ações</th></tr>' +
+    us.map(u => `<tr><td>${u.nome}</td><td>${u.email}</td><td>${fmt(u.criadoEm)}</td><td>${status(u)}</td><td>
+      ${u.liberado ? `<button class="cinza" onclick="acao('${u.id}','revogar')">Tirar liberação</button>` : `<button onclick="acao('${u.id}','liberar')">Liberar</button>`}
+      ${u.ativo ? `<button class="cinza" onclick="acao('${u.id}','bloquear','Bloquear este usuário?')">Bloquear</button>` : `<button onclick="acao('${u.id}','reativar')">Reativar</button>`}
+      <button class="cinza" onclick="acao('${u.id}','reiniciar-teste','Dar mais 30 dias de teste?')">+ Teste</button>
+      <button class="cinza" onclick="senhaTemp('${u.id}','${u.email}')">Nova senha</button>
+      <button class="perigo" onclick="excluir('${u.id}','${u.email}')">Excluir</button>
+    </td></tr>`).join('');
+  const fb = await api('/api/admin/feedbacks');
+  document.getElementById('fbs').innerHTML = fb.length
+    ? fb.map(f => `<tr><td>${fmt(f.em)}</td><td>${f.usuario}</td><td>${f.texto.replace(/</g,'&lt;')}</td></tr>`).join('')
+    : '<tr><td>Nenhum feedback ainda.</td></tr>';
+}
+if (KEY) entrar();
+</script>
+</body>
+</html>
