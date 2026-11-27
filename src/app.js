@@ -21,11 +21,17 @@ app.get('/', (_req, res) => res.json({ app: 'Organiza+ API', ok: true }));
 app.get('/api/health', (_req, res) => res.json({ ok: true }));
 app.use('/api/auth', require('./routes/auth'));
 app.use('/api/admin', require('./routes/admin'));
+app.use('/api', require('./routes/carteira').publico); // webhook do Pix (o provedor não tem login)
 
 // Rotas que exigem login
 app.use('/api', require('./routes/conta'));
 app.use('/api', require('./routes/recursos').router);
 app.use('/api', require('./routes/painel'));
+app.use('/api', require('./routes/carteira').router);
+app.use('/api', require('./routes/insights'));
+app.use('/api', require('./routes/corridas'));
+app.use('/api', require('./routes/planoMetas'));
+app.use('/api', require('./routes/recorrentes'));
 
 // Rota que não existe
 app.use('/api', (_req, res) => erro(res, 404, 'Rota não encontrada.'));

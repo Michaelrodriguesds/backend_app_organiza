@@ -45,7 +45,8 @@ const publico = (u) => ({
   id: u._id,
   nome: u.nome,
   email: u.email,
-  config: { reservaMinima: u.config?.reservaMinima ?? 0, lembreteDias: u.config?.lembreteDias ?? 7 },
+  config: { reservaMinima: u.config?.reservaMinima ?? 0, lembreteDias: u.config?.lembreteDias ?? 7,
+    fontesCorridas: u.config?.fontesCorridas ?? [], metaCorridasMes: u.config?.metaCorridasMes ?? 0 },
   ...statusConta(u),
 });
 

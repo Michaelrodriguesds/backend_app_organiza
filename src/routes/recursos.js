@@ -248,6 +248,17 @@ router.post('/estoque/:id/comprar', wrap(async (req, res) => {
       userId: req.user._id, tipo: 'despesa', pago: true, categoria: 'casa',
       descricao: `Compra: ${item.nome}`, valor, data, origem: { tipo: 'estoque', refId: item._id },
     });
+    // Se existe uma RESERVA para repor este item, o dinheiro guardado foi usado na compra:
+    // tira da reserva (no máximo o que havia) para o "guardado" do app não ficar inflado.
+    const reserva = await M.Meta.findOne({ userId: req.user._id, itemId: item._id, excluidoEm: null });
+    if (reserva) {
+      const guardado = (reserva.aportes || []).reduce((s, a) => s + (a.valor || 0), 0);
+      const usar = Math.min(valor, Math.max(0, guardado));
+      if (usar > 0.004) {
+        reserva.aportes.push({ valor: -Math.round(usar * 100) / 100, data, obs: `Usado na compra de ${item.nome}` });
+        await reserva.save();
+      }
+    }
   }
   res.status(201).json(comPrevisao(item.toObject()));
 }));
@@ -273,6 +284,9 @@ router.post('/metas/:id/aportes', wrap(async (req, res) => {
   const meta = await achar(M.Meta, req);
   const valor = Number(req.body.valor);
   if (!valor) throw new HttpErro(400, 'Informe o valor.');
+  // Retirada = valor negativo. Não dá para retirar mais do que está guardado.
+  const guardado = (meta.aportes || []).reduce((s, a) => s + (a.valor || 0), 0);
+  if (valor < 0 && guardado + valor < -0.005) throw new HttpErro(400, 'Você não pode retirar mais do que está guardado nesta meta.');
   meta.aportes.push({ valor, data: req.body.data ? new Date(req.body.data) : new Date(), obs: req.body.obs });
   await meta.save();
   res.status(201).json(recursos.metas.enriquecer(meta.toObject()));

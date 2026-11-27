@@ -7,6 +7,7 @@ const jwt = require('jsonwebtoken');
 const crypto = require('crypto');
 const { config } = require('../config');
 const { User } = require('../models');
+const { auditar } = require('../auditoria');
 const { wrap, erro, publico, limitar } = require('../util');
 
 const router = express.Router();
@@ -32,8 +33,12 @@ router.post('/login', wrap(async (req, res) => {
   const { email, senha } = req.body || {};
   const u = await User.findOne({ email: String(email || '').toLowerCase().trim() });
   // Mesma mensagem para e-mail errado e senha errada (não ajuda quem tenta adivinhar).
-  if (!u || !(await bcrypt.compare(String(senha || ''), u.senhaHash))) return erro(res, 401, 'E-mail ou senha incorretos.');
+  if (!u || !(await bcrypt.compare(String(senha || ''), u.senhaHash))) {
+    await auditar(req, 'login.falha', false, { email: String(email || '').slice(0, 80) }, u?._id);
+    return erro(res, 401, 'E-mail ou senha incorretos.');
+  }
   if (!u.ativo) return erro(res, 403, `Conta bloqueada. Fale com ${config.contato}`, { contato: config.contato });
+  await auditar(req, 'login.ok', true, {}, u._id);
   res.json({ token: gerarToken(u), usuario: publico(u) });
 }));
 

@@ -22,6 +22,13 @@ router.put('/eu/config', wrap(async (req, res) => {
   const dias = Number(req.body.lembreteDias);
   if (!Number.isNaN(reserva) && req.body.reservaMinima !== undefined) u.config.reservaMinima = Math.max(reserva, 0);
   if (!Number.isNaN(dias) && req.body.lembreteDias !== undefined) u.config.lembreteDias = Math.min(Math.max(Math.round(dias), 1), 60);
+  if (Array.isArray(req.body.fontesCorridas)) {
+    u.config.fontesCorridas = [...new Set(req.body.fontesCorridas.map((x) => String(x).trim().toLowerCase().slice(0, 60)).filter(Boolean))].slice(0, 10);
+  }
+  if (req.body.metaCorridasMes !== undefined) {
+    const meta = Number(req.body.metaCorridasMes);
+    if (!Number.isNaN(meta)) u.config.metaCorridasMes = Math.min(Math.max(meta, 0), 1000000);
+  }
   if (req.body.nome) u.nome = String(req.body.nome).trim();
   await u.save();
   res.json(publico(u));

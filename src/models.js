@@ -15,6 +15,8 @@ const User = model('User', new Schema({
   config: {
     reservaMinima: { type: Number, default: 0, min: 0 },     // saldo que você não quer ficar abaixo
     lembreteDias: { type: Number, default: 7, min: 1, max: 60 }, // com quantos dias avisar
+    fontesCorridas: { type: [String], default: [] },  // quais receitas contam como "rendimento do app" (Uber...)
+    metaCorridasMes: { type: Number, default: 0, min: 0 }, // meta de ganho por mês (opcional)
   },
   resetCodeHash: String,   // código de "esqueci a senha" (também guardado como hash)
   resetExpira: Date,
@@ -40,6 +42,19 @@ const Conta = criar('Conta', {
   nome: { type: String, required: true, trim: true },
   tipo: { type: String, enum: ['conta', 'carteira', 'cartao', 'outro'], default: 'conta' },
   saldoInicial: { type: Number, default: 0 },
+});
+
+// ---------- Contas que se repetem todo mês (aluguel, luz, internet...) ----------
+// O app lança sozinho a conta "a pagar" de cada mês e calcula quanto guardar por dia.
+const Recorrente = criar('Recorrente', {
+  descricao: { type: String, required: true, trim: true },
+  valor: { type: Number, required: true, min: 0 },
+  dia: { type: Number, required: true, min: 1, max: 31 },   // dia do vencimento (mês curto usa o último dia)
+  categoria: { type: String, default: 'outros' },
+  variavel: { type: Boolean, default: false },              // valor muda todo mês (luz, água): usa a média das últimas contas
+  ativo: { type: Boolean, default: true },
+  inicio: { type: Date, default: Date.now },                // não lança meses anteriores à criação
+  aportes: [{ valor: Number, data: { type: Date, default: Date.now } }],  // quanto já separou para a conta
 });
 
 // ---------- Veículos e manutenções ----------
@@ -78,7 +93,14 @@ const Movimentacao = criar('Movimentacao', {
   contaId: { type: Schema.Types.ObjectId, ref: 'Conta', default: null },
   // De onde veio este lançamento (ex.: de uma manutenção). Evita cadastrar 2 vezes.
   origem: { tipo: String, refId: Schema.Types.ObjectId },
-}, (s) => s.index({ userId: 1, data: -1 }));
+  meio: { type: String, default: null },   // ex.: 'pix' (só informativo)
+  // Identificador vindo de fora (extrato importado, Pix confirmado). O índice único abaixo
+  // impede lançar a MESMA movimentação duas vezes.
+  externoId: String,
+}, (s) => {
+  s.index({ userId: 1, data: -1 });
+  s.index({ userId: 1, externoId: 1 }, { unique: true, partialFilterExpression: { externoId: { $type: 'string' } } });
+});
 
 // ---------- Dívidas e empréstimos ----------
 const Divida = criar('Divida', {
@@ -99,6 +121,7 @@ const Meta = criar('Meta', {
   prioridade: { type: String, enum: ['baixa', 'media', 'alta'], default: 'media' },
   obs: String,
   aportes: [{ valor: Number, data: Date, obs: String }], // dinheiro guardado (ou retirado)
+  itemId: mongoose.Schema.Types.ObjectId, // se preenchido: é a RESERVA para repor este item do estoque (gás, água...)
 });
 
 // ---------- Casa: estoque de itens que acabam (gás, água...) ----------
@@ -140,4 +163,31 @@ const Lembrete = criar('Lembrete', {
 // ---------- Feedback dos usuários ----------
 const Feedback = criar('Feedback', { texto: { type: String, required: true } });
 
-module.exports = { User, Conta, Veiculo, Manutencao, Movimentacao, Divida, Meta, Item, Evento, Nota, Lembrete, Feedback };
+// ---------- Pix recebido (cobranças) ----------
+// Uma cobrança só vira dinheiro "real" quando o PROVEDOR confirma (status 'confirmado').
+const PixCobranca = criar('PixCobranca', {
+  valor: { type: Number, required: true, min: 0.01 },
+  descricao: { type: String, default: 'Pix recebido' },
+  status: { type: String, enum: ['pendente', 'confirmado', 'expirado', 'cancelado', 'falhou'], default: 'pendente', index: true },
+  provedor: { type: String, default: 'mercadopago' },
+  providerId: { type: String, index: true },     // id do pagamento no provedor
+  chaveIdempotencia: String,                     // evita criar a mesma cobrança duas vezes
+  copiaECola: String,
+  qrBase64: String,
+  expiraEm: Date,
+  confirmadoEm: Date,
+  contaId: { type: Schema.Types.ObjectId, ref: 'Conta', default: null },
+}, (s) => s.index({ userId: 1, chaveIdempotencia: 1 }, { unique: true, partialFilterExpression: { chaveIdempotencia: { $type: 'string' } } }));
+
+// ---------- Registro de atividade (auditoria) ----------
+// Guarda o que aconteceu em operações sensíveis. Some sozinho depois de 180 dias.
+const Auditoria = model('Auditoria', new Schema({
+  userId: { type: Schema.Types.ObjectId, index: true },
+  acao: { type: String, required: true },
+  ok: { type: Boolean, default: true },
+  detalhe: Schema.Types.Mixed,
+  ip: String,
+  createdAt: { type: Date, default: Date.now, index: { expireAfterSeconds: 180 * 24 * 3600 } },
+}));
+
+module.exports = { Recorrente, PixCobranca, Auditoria, User, Conta, Veiculo, Manutencao, Movimentacao, Divida, Meta, Item, Evento, Nota, Lembrete, Feedback };

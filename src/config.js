@@ -15,6 +15,11 @@ const config = {
   diasTeste: Number(env.TRIAL_DAYS || 30),
   diasLixeira: Number(env.TRASH_DAYS || 30),
   contato: env.CONTATO_EMAIL || 'myshelrodrigues@gmail.com',
+  // Pix para RECEBER (opcional): só funciona se você criar uma conta no Mercado Pago
+  // e colocar o token aqui. Sem isso, a tela "Receber Pix" avisa que não está ativa.
+  mpToken: env.MP_ACCESS_TOKEN || '',
+  mpUrl: env.MP_API_URL || 'https://api.mercadopago.com',
+  mpWebhookToken: env.MP_WEBHOOK_TOKEN || '', // senha extra na URL do webhook
 };
 
 // Sem essas três, a API não pode funcionar com segurança: avisa e para.
